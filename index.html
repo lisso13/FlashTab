@@ -1,0 +1,226 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlashTab</title><meta name="theme-color" content="#0F6E75"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#F4F7F7;color:#17282A;padding-bottom:150px}
+header{background:#0F6E75;color:#fff;padding:10px 12px;display:flex;gap:8px;align-items:center}header b{font-size:20px;flex:1}
+button,.btn{font:inherit;border:0;border-radius:10px;padding:11px 12px;background:#E0ECEC;color:#0B4F55;font-weight:600}
+.main{background:#0F6E75;color:#fff}.red{background:#FBE3E1;color:#9B211C}
+#tabs{display:flex;gap:6px;padding:10px 10px 0}#tabs button.on{background:#0F6E75;color:#fff}
+#info{padding:8px 12px;font-size:14px}
+table{width:100%;border-collapse:collapse;background:#fff;table-layout:fixed}caption{background:#D0D0D0;font-weight:700;padding:8px;text-align:left}
+td,th{border:1px solid #888;padding:0;height:38px}th:first-child{width:36px}th:nth-child(2){width:31%}
+td:first-child{text-align:center;font-size:12px;color:#666}tr.next td{background:#FFF3C4}td.g{background:#73C68D!important}td.bad input{color:#B00020}
+td input{width:100%;height:36px;border:0;background:transparent;font:13px ui-monospace,monospace;padding:0 4px;color:#000}
+footer{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ccc;padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ov{position:fixed;inset:0;background:#fff;z-index:5;display:none;flex-direction:column;padding:12px;gap:10px;overflow:auto}
+#scan{background:#000;color:#fff}#wrap{position:relative}video{width:100%;max-height:45vh;object-fit:cover;border-radius:12px}
+#line{position:absolute;left:8%;right:8%;top:50%;height:3px;background:#FF3B47}
+#target{font-size:34px;font-weight:800;text-align:center}#msg{text-align:center;padding:12px;border-radius:10px;min-height:48px;font-weight:600}
+#msg.ok{background:#1E7F4F}#msg.err{background:#B3261E}
+textarea{font:20px/1.6 ui-monospace,monospace;width:100%;min-height:290px;padding:8px}#preview{max-width:100%;max-height:35vh;object-fit:contain}
+</style></head><body>
+<header><b>⚡ FlashTab</b><button id="open">Ouvrir</button><button id="new">Nouveau</button><button id="undo">↶</button></header>
+<div id="tabs"></div><div id="info"></div>
+<table><caption>SIM DÉFECTUEUSES</caption><thead><tr><th></th><th>NUMERO</th><th>ICCID</th></tr></thead><tbody id="body"></tbody></table>
+<div style="padding:10px;display:flex;gap:8px;flex-wrap:wrap"><button id="add">+ Ligne</button><button id="color">Vert oui / non</button><button id="del" class="red">Supprimer la ligne</button></div>
+<footer><button class="main" id="cam">📷 Photo numéros</button><button class="main" id="go">▮▮ Scanner ICCID</button>
+<button id="gal">🖼 Depuis la galerie</button><button id="save">💾 Enregistrer / envoyer</button></footer>
+<input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+<input type="file" id="pcam" accept="image/*" capture="environment" hidden><input type="file" id="pgal" accept="image/*" hidden>
+<div class="ov" id="scan"><div id="target"></div><div id="wrap"><video playsinline muted></video><div id="line"></div></div><div id="msg"></div>
+<button id="torch">🔦 Lampe</button><button id="skip">Passer ce numéro</button><button id="manual">Taper l’ICCID à la main</button><button id="sundo">↶ Annuler le dernier scan</button><button class="main" id="close">Terminer</button></div>
+<div class="ov" id="check"><b id="count"></b><img id="preview" alt="Ta photo"><div>Compare avec la photo. Un numéro par ligne, dans l’ordre des cartes (gauche, droite…).</div>
+<textarea id="nums" inputmode="numeric"></textarea><button class="main" id="ok">Valider les numéros</button><button id="cancel">Annuler</button></div>
+<script>
+/* ---------- zip / xlsx ---------- */
+const CRC=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xffffffff;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xffffffff)>>>0}
+function zip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+const hdr=(len,fn)=>{const b=new Uint8Array(len),v=new DataView(b.buffer);fn(v);return b};
+for(const[name,str]of files){const n=enc.encode(name),d=enc.encode(str),c=crc32(d);
+const l=hdr(30,v=>{v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(12,33,true);v.setUint32(14,c,true);v.setUint32(18,d.length,true);v.setUint32(22,d.length,true);v.setUint16(26,n.length,true)});
+const h=hdr(46,v=>{v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint16(14,33,true);v.setUint32(16,c,true);v.setUint32(20,d.length,true);v.setUint32(24,d.length,true);v.setUint16(28,n.length,true);v.setUint32(42,off,true)});
+parts.push(l,n,d);cen.push(h,n);off+=30+n.length+d.length}
+const size=cen.reduce((a,b)=>a+b.length,0);
+const end=hdr(22,v=>{v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,size,true);v.setUint32(16,off,true)});
+return new Blob([...parts,...cen,end],{type:XLSX_MIME})}
+const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function unzip(buf){const u=new Uint8Array(buf),v=new DataView(buf);let e=u.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;
+if(e<0)throw new Error('Ce fichier n’est pas un fichier Excel .xlsx');
+const n=v.getUint16(e+10,true);let p=v.getUint32(e+16,true);const map={};
+for(let i=0;i<n;i++){const m=v.getUint16(p+10,true),cs=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),lo=v.getUint32(p+42,true);
+const name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));const s=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true);map[name]={m,data:u.subarray(s,s+cs)};p+=46+nl+xl+cl}
+return async name=>{const f=map[name];if(!f)return null;if(f.m===0)return new TextDecoder().decode(f.data);
+const st=new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return await new Response(st).text()}}
+const xml=s=>new DOMParser().parseFromString(s,'application/xml');
+const tags=(n,t)=>Array.from(n.getElementsByTagNameNS('*',t));
+const colNum=r=>[...r.match(/^[A-Z]+/)[0]].reduce((a,c)=>a*26+c.charCodeAt(0)-64,0);
+const colName=n=>{let s='';while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s};
+function isGreen(rgb){if(!rgb)return false;const h=rgb.slice(-6),r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4),16);return g>r+25&&g>b+10}
+async function readXlsx(buf){const get=await unzip(buf);const wb=await get('xl/workbook.xml');if(!wb)throw new Error('Ce fichier n’est pas un fichier Excel .xlsx');
+const rels={};tags(xml(await get('xl/_rels/workbook.xml.rels')),'Relationship').forEach(r=>rels[r.getAttribute('Id')]=r.getAttribute('Target'));
+const ss=await get('xl/sharedStrings.xml');const strings=ss?tags(xml(ss),'si').map(si=>tags(si,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('')):[];
+const greens=new Set();const st=await get('xl/styles.xml');if(st){const d=xml(st);const fills=tags(tags(d,'fills')[0]||d,'fill').map(f=>{const c=tags(f,'fgColor')[0];if(!c)return false;return isGreen(c.getAttribute('rgb'))||['9','6'].includes(c.getAttribute('theme'))});
+const xfs=tags(d,'cellXfs')[0];if(xfs)tags(xfs,'xf').forEach((x,i)=>{if(fills[+x.getAttribute('fillId')])greens.add(i)})}
+const sheets=[];
+for(const s of tags(xml(wb),'sheet')){const id=s.getAttribute('r:id')||s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
+let path=rels[id];path=path.startsWith('/')?path.slice(1):'xl/'+path;const d=xml(await get(path));const grid=[];
+tags(d,'row').forEach((row,ri)=>{const r=+(row.getAttribute('r')||ri+1)-1;tags(row,'c').forEach((c,ci)=>{const ref=c.getAttribute('r');const col=ref?colNum(ref):ci+1;const t=c.getAttribute('t');
+let val=tags(c,'v')[0]?.textContent??'';if(t==='s')val=strings[+val]??'';else if(t==='inlineStr')val=tags(c,'t').map(x=>x.textContent).join('');else if((!t||t==='n')&&/e\+?\d/i.test(val))val=Number(val).toLocaleString('fullwide',{useGrouping:false});
+const g=greens.has(+c.getAttribute('s'));(grid[r]=grid[r]||[])[col-1]={v:String(val).trim(),g}})});
+sheets.push(toSheet(s.getAttribute('name'),grid))}
+return sheets}
+function toSheet(name,grid){let head=-1,a=0,b=1;
+for(let r=0;r<Math.min(grid.length,15)&&head<0;r++){const row=grid[r]||[];for(let c=0;c<row.length;c++)if(/^num[eé]ros?$/i.test(row[c]?.v||'')){head=r;a=c;const k=row.findIndex(x=>/iccid/i.test(x?.v||''));b=k>=0?k:c+1;break}}
+const rows=[];for(let r=head+1;r<grid.length;r++){const row=grid[r]||[];const n=row[a]?.v||'',i=(row[b]?.v||'').replace(/\s/g,'').toUpperCase();
+if(head<0&&/d[eé]f+ectueuse/i.test(n)&&!i)continue;const x={};row.forEach((c,k)=>{if(k!==a&&k!==b&&c?.v)x[k]=c.v});
+rows.push({n,i,g:row[a]?.g?true:null,x})}
+trim(rows);return{name,rows}}
+const blank=r=>!r.n&&!r.i&&!Object.keys(r.x||{}).length;
+function trim(rows){while(rows.length&&blank(rows[rows.length-1]))rows.pop()}
+const green=r=>r.g===null||r.g===undefined?/^91/.test(r.n):r.g;
+const esc=s=>String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function writeXlsx(sheets){const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',M='http://schemas.openxmlformats.org/spreadsheetml/2006/main',R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const cell=(ref,v,s)=>v===''?`<c r="${ref}" s="${s}"/>`:`<c r="${ref}" s="${s}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
+const ws=sh=>{const rows=sh.rows.slice();while(rows.length<30)rows.push({n:'',i:'',g:false,x:{}});
+let d=`<row r="1" ht="24" customHeight="1">${cell('A1','SIM DÉFECTUEUSES',1)}${cell('B1','',1)}</row><row r="2">${cell('A2','NUMERO',2)}${cell('B2','ICCID',5)}</row>`;
+rows.forEach((r,k)=>{const n=k+3;d+=`<row r="${n}">${cell('A'+n,r.n,r.n&&green(r)?3:2)}${cell('B'+n,r.i,2)}${Object.entries(r.x||{}).sort((p,q)=>p[0]-q[0]).filter(([c])=>+c>1).map(([c,v])=>cell(colName(+c+1)+n,v,0)).join('')}</row>`});
+return `${H}<worksheet xmlns="${M}"><cols><col min="1" max="1" width="18" customWidth="1"/><col min="2" max="2" width="32" customWidth="1"/></cols><sheetData>${d}</sheetData><mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells></worksheet>`};
+const styles=`${H}<styleSheet xmlns="${M}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD0D0D0"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF73C68D"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="49" borderId="1" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="49" fillId="3" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf/><xf borderId="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+const files=[['[Content_Types].xml',`${H}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s,k)=>`<Override PartName="/xl/worksheets/sheet${k+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+['_rels/.rels',`${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+['xl/workbook.xml',`${H}<workbook xmlns="${M}" xmlns:r="${R}"><sheets>${sheets.map((s,k)=>`<sheet name="${esc(s.name)}" sheetId="${k+1}" r:id="rId${k+1}"/>`).join('')}</sheets></workbook>`],
+['xl/_rels/workbook.xml.rels',`${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s,k)=>`<Relationship Id="rId${k+1}" Type="${R}/worksheet" Target="worksheets/sheet${k+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+['xl/styles.xml',styles],...sheets.map((s,k)=>[`xl/worksheets/sheet${k+1}.xml`,ws(s)])];
+return zip(files)}
+/* ---------- code-barres Code 128 ---------- */
+const P='212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ').map(s=>[...s].map(Number));
+function match(w,k){let sum=0;for(let j=0;j<6;j++)sum+=w[k+j];const m=11/sum;let best=-1,err=1e9;
+for(let c=0;c<106;c++){const q=P[c];let e=0;for(let j=0;j<5;j++){const d=(w[k+j]+w[k+j+1])*m-q[j]-q[j+1];e+=d*d}
+/* départage : largeur totale des barres */const d=(w[k]+w[k+2]+w[k+4])*m-q[0]-q[2]-q[4];e+=d*d*.12;if(e<err){err=e;best=c}}return err<2.2?best:-1}
+function decodeRuns(w,first){for(let s=first;s+18<w.length;s+=2){const st=match(w,s);if(st<103)continue;const codes=[st];for(let k=s+6;k+6<=w.length;k+=6){
+if(k+6<w.length){const tail=w.slice(k,k+7),t=tail.reduce((a,b)=>a+b,0);let e=0;for(let j=0;j<7;j++)e+=Math.abs(tail[j]*13/t-P[106][j]);if(e<2){const r=finish(codes);if(r)return r;break}}
+const c=match(w,k);if(c<0||c>102)break;codes.push(c)}}return null}
+function finish(codes){if(codes.length<3)return null;const chk=codes.pop();let s=codes[0];for(let i=1;i<codes.length;i++)s+=i*codes[i];if(s%103!==chk)return null;
+let set=codes[0]-103,out='',shift=-1;for(const c of codes.slice(1)){const m=shift>=0?shift:set;shift=-1;
+if(m===2){if(c<100)out+=String(c).padStart(2,'0');else if(c===100)set=1;else if(c===101)set=0}
+else{if(c<96)out+=String.fromCharCode(m===0&&c>=64?c-64:c+32);else if(c===98)shift=m?0:1;else if(c===99)set=2;else if(c===100&&m===0)set=1;else if(c===101&&m===1)set=0}}return out}
+function shrink(img,w){const{data,width:W,height:H}=img,h=Math.max(12,Math.round(H*w/W)),out=new Uint8ClampedArray(w*h*4),fx=W/w,fy=H/h;
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){const x0=x*fx,x1=x0+fx,y0=y*fy,y1=y0+fy;let s=[0,0,0],t=0;for(let j=y0|0;j<Math.min(H,y1);j++){const b=Math.min(j+1,y1)-Math.max(j,y0);for(let i=x0|0;i<Math.min(W,x1);i++){const a=(Math.min(i+1,x1)-Math.max(i,x0))*b,p=(j*W+i)*4;s[0]+=data[p]*a;s[1]+=data[p+1]*a;s[2]+=data[p+2]*a;t+=a}}const o=(y*w+x)*4;out[o]=s[0]/t;out[o+1]=s[1]/t;out[o+2]=s[2]/t}
+return{data:out,width:w,height:h}}
+let turn=0;
+/* une taille différente à chaque image de la caméra */
+function decodeCamera(img){const sizes=[900,1280,720,1100];const w=sizes[turn++%sizes.length];return decodeImage(w<img.width?shrink(img,w):img)}
+function decodeImage(img){const{data,width:W,height:H}=img;
+for(let n=0;n<41;n++){const y=Math.floor(H*(0.5+(n%2?1:-1)*Math.ceil(n/2)*0.022));if(y<5||y>H-6)continue;
+for(const band of[1,4]){const g=new Float32Array(W);for(let x=0;x<W;x++){let s=0;for(let d=-band;d<=band;d++){const p=((y+d)*W+x)*4;s+=data[p]*.3+data[p+1]*.6+data[p+2]*.1}g[x]=s/(2*band+1)}
+for(const sharp of[0,1.2]){const v=sharp?g.map((a,x)=>a+sharp*(2*a-g[Math.max(0,x-2)]-g[Math.min(W-1,x+2)])):g;
+for(const r of[Math.max(8,W>>6),Math.max(12,W>>5)]){const lo=new Float32Array(W),hi=new Float32Array(W);for(let x=0;x<W;x++){let a=1e9,b=-1e9;for(let k=Math.max(0,x-r);k<Math.min(W,x+r);k++){if(v[k]<a)a=v[k];if(v[k]>b)b=v[k]}lo[x]=a;hi[x]=b}
+for(const t of[.5,.42,.58]){const diff=x=>v[x]-(hi[x]-lo[x]<18?lo[x]-1:lo[x]+(hi[x]-lo[x])*t);
+const runs=[];let dark=diff(0)<0,prev=0,d0=diff(0);const firstDark=dark?0:1;
+for(let x=1;x<W;x++){const d=diff(x);if((d<0)!==dark){const edge=x-1+d0/(d0-d);runs.push(edge-prev);prev=edge;dark=d<0}d0=d}runs.push(W-prev);
+if(runs.length<25)continue;
+const res=decodeRuns(runs,firstDark)||decodeRuns(runs.slice().reverse(),(runs.length-1-firstDark)%2);if(res&&res.length>=6)return res}}}}}
+return null}
+function normIccid(s){s=String(s).replace(/[\s-]/g,'').toUpperCase();if(/^89\d{17}$/.test(s))s+='F';return/^89\d{17}F$/.test(s)?s:null}
+/* ---------- ordre des numéros sur une photo ---------- */
+function orderNumbers(found,width){if(!found.length)return[];const xs=found.map(f=>f.x).sort((a,b)=>a-b);let gap=0,cut=null;
+for(let i=1;i<xs.length;i++)if(xs[i]-xs[i-1]>gap){gap=xs[i]-xs[i-1];cut=(xs[i]+xs[i-1])/2}
+const byY=a=>a.sort((p,q)=>p.y-q.y);if(gap<width*.2)return byY(found.slice()).map(f=>f.n);
+const L=byY(found.filter(f=>f.x<cut)),R=byY(found.filter(f=>f.x>cut)),out=[];
+const h=found.map(f=>f.h).sort((a,b)=>a-b)[found.length>>1];
+/* rangées : gauche puis droite */
+let i=0,j=0;const step=a=>a.length>1?(a[a.length-1].y-a[0].y)/(a.length-1):h*6;const tol=Math.max(step(L),step(R))*.6;
+while(i<L.length||j<R.length){const l=L[i],r=R[j];if(l&&r&&Math.abs(l.y-r.y)<tol){out.push(l.n,r.n);i++;j++}else if(l&&(!r||l.y<r.y)){out.push(l.n);i++}else{out.push(r.n);j++}}
+return out}
+function mergePasses(all,width){const g=[];for(const f of all){let c=g.find(c=>Math.abs(c.x-f.x)<width*.08&&Math.abs(c.y-f.y)<Math.max(f.h,c.h)*.9);if(!c)g.push(c={x:f.x,y:f.y,h:f.h,v:{}});c.v[f.n]=(c.v[f.n]||0)+1+f.conf/200}
+return g.map(c=>{const s=Object.entries(c.v).sort((a,b)=>b[1]-a[1]);return{n:s[0][0],x:c.x,y:c.y,h:c.h}})}
+
+</script>
+<script>
+const $=id=>document.getElementById(id),KEY='flashtab';
+const fresh=()=>({name:'',cur:0,sheets:[{name:'Feuil1',rows:[]},{name:'Feuil2',rows:[]}]});
+let S=fresh(),hist=[],sel=-1,skipped=new Set();
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.sheets)S=s}catch(e){}
+const sheet=()=>S.sheets[S.cur];
+function store(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Attention : sauvegarde automatique impossible. Enregistre le fichier.')}}
+function snap(){hist.push(JSON.stringify(S));if(hist.length>60)hist.shift()}
+function undo(){if(!hist.length)return false;S=JSON.parse(hist.pop());sel=-1;store();render();return true}
+const nextRow=()=>sheet().rows.findIndex((r,k)=>r.n&&!r.i&&!skipped.has(S.cur+':'+k));
+function find(field,val){for(const s of S.sheets)for(let k=0;k<s.rows.length;k++)if(s.rows[k][field]===val)return`${s.name}, ligne ${k+3}`;return null}
+function render(){$('tabs').replaceChildren(...S.sheets.map((s,k)=>{const b=document.createElement('button');b.textContent=s.name;if(k===S.cur)b.className='on';b.onclick=()=>{S.cur=k;sel=-1;store();render()};return b}));
+const rows=sheet().rows,nx=nextRow(),len=Math.max(rows.length+1,12);const count={};S.sheets.forEach(s=>s.rows.forEach(r=>{for(const v of[r.n,r.i])if(v)count[v]=(count[v]||0)+1}));
+let h='';for(let k=0;k<len;k++){const r=rows[k]||{n:'',i:''};const bn=r.n&&(!/^\d{8}$/.test(r.n)||count[r.n]>1),bi=r.i&&(!normIccid(r.i)||count[r.i]>1);
+h+=`<tr class="${k===nx?'next':''}"><td>${k+3}</td><td class="${r.n&&green(r)?'g':''} ${bn?'bad':''}"><input data-k="${k}" data-f="n" inputmode="numeric" value="${esc(r.n)}"></td><td class="${bi?'bad':''}"><input data-k="${k}" data-f="i" autocapitalize="characters" value="${esc(r.i)}"></td></tr>`}
+$('body').innerHTML=h;const n=rows.filter(r=>r.n).length,i=rows.filter(r=>r.i).length;
+const bad=$('body').querySelectorAll('td.bad').length;$('info').textContent=`${n} numéros · ${i} ICCID`+(bad?` · ⚠️ ${bad} case(s) en rouge à vérifier`:'')}
+const row=k=>{const rows=sheet().rows;while(rows.length<=k)rows.push({n:'',i:'',g:null,x:{}});return rows[k]};
+$('body').addEventListener('focusin',e=>{if(e.target.dataset.k)sel=+e.target.dataset.k});
+$('body').addEventListener('change',e=>{const{k,f}=e.target.dataset;snap();let v=e.target.value.replace(/\s/g,'').toUpperCase();if(f==='i')v=normIccid(v)||v;const r=row(+k);r[f]=v;if(f==='n')r.g=null;trim(sheet().rows);store();setTimeout(()=>{const a=document.activeElement?.dataset;const p=a&&a.k?[a.k,a.f]:null;render();if(p)document.querySelector(`input[data-k="${p[0]}"][data-f="${p[1]}"]`)?.focus()},0)});
+$('add').onclick=()=>{snap();row(sheet().rows.length);store();render()};
+$('color').onclick=()=>{const r=sheet().rows[sel];if(!r||!r.n)return alert('Touche d’abord un numéro.');snap();r.g=!green(r);store();render()};
+$('del').onclick=()=>{const r=sheet().rows[sel];if(!r)return alert('Touche d’abord une ligne.');if(!confirm(`Supprimer la ligne ${sel+3} (${r.n||'sans numéro'}) ?`))return;snap();sheet().rows.splice(sel,1);sel=-1;skipped.clear();store();render()};
+$('undo').onclick=()=>{if(!undo())alert('Rien à annuler.')};
+const used=()=>S.sheets.some(s=>s.rows.some(r=>!blank(r)));
+$('new').onclick=()=>{if(used()&&!confirm('Commencer un tableau vide ? Enregistre d’abord le fichier actuel.'))return;snap();S=fresh();sel=-1;skipped.clear();store();render()};
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const sheets=await readXlsx(await f.arrayBuffer());
+if(used()&&!confirm('Remplacer le tableau actuel par ce fichier ?'))return;snap();S={name:f.name,cur:0,sheets};sel=-1;skipped.clear();store();render()}catch(err){alert('Impossible d’ouvrir : '+err.message)}};
+$('save').onclick=async()=>{const d=new Date().toISOString().slice(0,10);let name=prompt('Nom du fichier :',(S.name||`DEFECTUEUSES ${d}`).replace(/\.xlsx$/i,''));if(!name)return;name=name.replace(/[\\/:*?"<>|]/g,' ')+'.xlsx';S.name=name;store();
+const blob=writeXlsx(S.sheets),file=new File([blob],name,{type:XLSX_MIME});
+if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();alert(`Fichier enregistré dans Téléchargements : ${name}\nDans WhatsApp : trombone → Document → choisis ce fichier.`)};
+/* photo */
+let ocr=null;
+function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.crossOrigin='anonymous';s.onload=ok;s.onerror=()=>{s.remove();ko(new Error('Connexion internet nécessaire la première fois.'))};document.head.appendChild(s)})}
+function variant(img,w,bin){const c=document.createElement('canvas');c.width=w;c.height=Math.round(img.height*w/img.width);const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,c.width,c.height);
+const d=x.getImageData(0,0,c.width,c.height),p=d.data,W=c.width,H=c.height,g=new Uint8Array(W*H);for(let i=0;i<W*H;i++)g[i]=p[i*4]*.3+p[i*4+1]*.59+p[i*4+2]*.11;
+if(bin){const S2=new Float64Array((W+1)*(H+1));for(let y=0;y<H;y++){let s=0;for(let i=0;i<W;i++){s+=g[y*W+i];S2[(y+1)*(W+1)+i+1]=S2[y*(W+1)+i+1]+s}}
+const r=W/40|0;for(let y=0;y<H;y++)for(let i=0;i<W;i++){const a=Math.max(0,i-r),b=Math.min(W,i+r+1),t=Math.max(0,y-r),u=Math.min(H,y+r+1);const m=(S2[u*(W+1)+b]-S2[t*(W+1)+b]-S2[u*(W+1)+a]+S2[t*(W+1)+a])/((b-a)*(u-t));const v=g[y*W+i]<m*.85?0:255,o=(y*W+i)*4;p[o]=p[o+1]=p[o+2]=v}}
+else for(let i=0;i<W*H;i++)p[i*4]=p[i*4+1]=p[i*4+2]=g[i];x.putImageData(d,0,0);return c}
+async function readPhoto(file){$('check').style.display='flex';$('nums').value='';$('preview').src=URL.createObjectURL(file);$('ok').disabled=true;
+try{$('count').textContent='Préparation de la lecture… (un peu long la première fois)';
+if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+if(!ocr){ocr=await Tesseract.createWorker('eng');await ocr.setParameters({tessedit_pageseg_mode:'11'})}
+const img=await createImageBitmap(file,{imageOrientation:'from-image'}),all=[],passes=[[1000,false],[1000,true],[1600,true],[2000,false],[1300,true],[1300,false]];
+for(let k=0;k<passes.length;k++){$('count').textContent=`Lecture de la photo ${k+1}/${passes.length}…`;const[w,bin]=passes[k];const{data}=await ocr.recognize(variant(img,w,bin));
+for(const word of data.words){const t=word.text.trim();if(/^[79]\d{7}$/.test(t)){const b=word.bbox,f=1000/w;all.push({n:t,x:(b.x0+b.x1)/2*f,y:(b.y0+b.y1)/2*f,h:(b.y1-b.y0)*f,conf:word.confidence})}}}
+const list=orderNumbers(mergePasses(all,1000),1000);$('nums').value=list.join('\n');counting()}
+catch(e){ocr=null;$('count').textContent='Lecture impossible : '+(e.message||e)+' Tu peux taper les numéros ci-dessous.'}
+$('ok').disabled=false}
+const lines=()=>$('nums').value.split(/\s+/).filter(Boolean);
+const counting=()=>$('count').textContent=`${lines().length} numéro(s). Vérifie le nombre de cartes.`;
+$('nums').oninput=counting;
+$('cam').onclick=()=>$('pcam').click();$('gal').onclick=()=>$('pgal').click();
+for(const id of['pcam','pgal'])$(id).onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)readPhoto(f)};
+$('cancel').onclick=()=>$('check').style.display='none';
+$('ok').onclick=()=>{const list=lines(),errs=[],seen=new Set();for(const n of list){if(!/^\d{8}$/.test(n))errs.push(`${n} : il faut 8 chiffres`);else if(seen.has(n))errs.push(`${n} : écrit deux fois`);else if(find('n',n))errs.push(`${n} : déjà dans ${find('n',n)}`);seen.add(n)}
+if(errs.length)return alert('À corriger :\n'+errs.join('\n'));if(!list.length)return;snap();const rows=sheet().rows;trim(rows);for(const n of list)rows.push({n,i:'',g:null,x:{}});store();render();$('check').style.display='none'};
+/* scan */
+const video=document.querySelector('video');let stream=null,running=false,last='',lastSeen=0,pause=0,actx=null,torch=false;
+function beep(f){try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.2;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.15)}catch(e){}}
+function say(t,c){$('msg').textContent=t;$('msg').className=c||''}
+function target(){const k=nextRow();$('target').textContent=k<0?'Aucun numéro en attente':`Carte ${sheet().rows[k].n}`}
+function accept(raw){const v=normIccid(raw);if(!v){say(`Ce code n’est pas un ICCID : ${raw}`,'err');beep(220);return}
+const where=find('i',v);if(where){say(`⚠️ Carte déjà scannée ! ${v} est dans ${where}.`,'err');beep(220);navigator.vibrate?.([200,100,200]);return}
+const k=nextRow();if(k<0){say('Tous les numéros ont leur ICCID. Ajoute d’abord des numéros.','err');beep(220);return}
+snap();const r=sheet().rows[k];r.i=v;store();render();beep(1000);navigator.vibrate?.(80);say(`✔ ${r.n} → …${v.slice(-7)}. Carte suivante.`,'ok');target()}
+async function loop(){const canvas=document.createElement('canvas'),x=canvas.getContext('2d',{willReadFrequently:true});let native=null;
+try{if('BarcodeDetector'in window&&(await BarcodeDetector.getSupportedFormats()).includes('code_128'))native=new BarcodeDetector({formats:['code_128']})}catch(e){}
+while(running){await new Promise(r=>setTimeout(r,120));if(!video.videoWidth||Date.now()<pause)continue;let raw=null;
+try{if(native)raw=(await native.detect(video))[0]?.rawValue}catch(e){native=null}
+if(!raw){const w=video.videoWidth,h=video.videoHeight;canvas.width=w;canvas.height=Math.round(h*.4);x.drawImage(video,0,h*.3,w,h*.4,0,0,w,canvas.height);raw=decodeCamera(x.getImageData(0,0,w,canvas.height))}
+if(!raw||!running)continue;const now=Date.now(),same=raw===last&&now-lastSeen<2500;last=raw;lastSeen=now;if(same)continue;accept(raw);pause=Date.now()+1200}}
+$('go').onclick=async()=>{if(running)return;skipped.clear();if(nextRow()<0)return alert('Ajoute d’abord les numéros (photo ou à la main).');
+$('scan').style.display='flex';say('Place le code-barres sur la ligne rouge.');target();
+try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});video.srcObject=stream;await video.play();running=true;last='';loop()}
+catch(e){say('Caméra refusée ou indisponible. Autorise la caméra dans Chrome.','err')}};
+$('close').onclick=()=>{running=false;torch=false;stream?.getTracks().forEach(t=>t.stop());stream=null;$('scan').style.display='none';render()};
+$('torch').onclick=async()=>{try{torch=!torch;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]})}catch(e){say('Lampe non disponible.','err')}};
+$('skip').onclick=()=>{const k=nextRow();if(k>=0){skipped.add(S.cur+':'+k);target();render()}};
+$('manual').onclick=()=>{const v=prompt('ICCID (19 chiffres puis F) :');if(v)accept(v)};
+$('sundo').onclick=()=>{if(undo()){last='';pause=Date.now()+2000;say('Dernier scan annulé.');target()}};
+render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+</script></body></html>
