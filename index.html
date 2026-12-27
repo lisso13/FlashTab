@@ -136,16 +136,20 @@ return out}
 function mergePasses(all,width){const g=[];for(const f of all){let c=g.find(c=>Math.abs(c.x-f.x)<width*.08&&Math.abs(c.y-f.y)<Math.max(f.h,c.h)*.9);if(!c)g.push(c={x:f.x,y:f.y,h:f.h,v:{}});c.v[f.n]=(c.v[f.n]||0)+1+f.conf/200}
 return g.map(c=>{const s=Object.entries(c.v).sort((a,b)=>b[1]-a[1]);return{n:s[0][0],x:c.x,y:c.y,h:c.h}})}
 /* repère les étiquettes blanches */
-function findLabels(img){const{data,width:W,height:H}=img,s=4,w=W/s|0,h=H/s|0,m=new Uint8Array(w*h);
-for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=((y*s)*W+x*s)*4,r=data[p],g=data[p+1],b=data[p+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);m[y*w+x]=mx>105&&(mx-mn)<mx*.34?1:0}
-const out=[],st=[];for(let i=0;i<w*h;i++){if(m[i]!==1)continue;let x0=w,x1=0,y0=h,y1=0,n=0;st.push(i);m[i]=2;
+function findLabels(img){const{data,width:W,height:H}=img,s=4,w=W/s|0,h=H/s|0,all=[];
+/* plusieurs seuils de clarté : un sol brillant ne doit pas se coller aux étiquettes */
+for(const min of[105,130,155,180]){const m=new Uint8Array(w*h),st=[];
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=((y*s)*W+x*s)*4,r=data[p],g=data[p+1],b=data[p+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);m[y*w+x]=mx>min&&(mx-mn)<mx*.34?1:0}
+for(let i=0;i<w*h;i++){if(m[i]!==1)continue;let x0=w,x1=0,y0=h,y1=0,n=0;st.push(i);m[i]=2;
 while(st.length){const k=st.pop(),x=k%w,y=k/w|0;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
 for(const q of[x>0?k-1:-1,x<w-1?k+1:-1,k-w,k+w])if(q>=0&&q<w*h&&m[q]===1){m[q]=2;st.push(q)}}
-const bw=x1-x0+1,bh=y1-y0+1;if(bw>w*.18&&bh>h*.025&&bh<h*.3&&n>bw*bh*.45)out.push({x:x0*s,y:y0*s,w:Math.min(bw*s,W-x0*s),h:Math.min(bh*s,H-y0*s)})}
+const bw=x1-x0+1,bh=y1-y0+1;if(bw>w*.18&&bw<w*.65&&bh>h*.025&&bh<h*.2&&n>bw*bh*.55)all.push({x:x0*s,y:y0*s,w:Math.min(bw*s,W-x0*s),h:Math.min(bh*s,H-y0*s)})}}
+/* une seule boîte par étiquette : la première trouvée (la plus complète) */
+const out=[];for(const b of all){const same=out.some(a=>{const ix=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),iy=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);return ix>0&&iy>0&&ix*iy>.3*Math.min(a.w*a.h,b.w*b.h)});if(!same)out.push(b)}
 return out}
 /* vote entre plusieurs lectures d'une même étiquette */
 function voteLabels(boxes,reads){const found=boxes.map((b,i)=>{const c={};for(const r of reads)if(r[i])c[r[i]]=(c[r[i]]||0)+1;const s=Object.entries(c).sort((a,b)=>b[1]-a[1]);
-return{n:s.length?s[0][0]:'????????',sure:!!s.length&&s[0][1]>=3,read:!!s.length,x:b.x+b.w/2,y:b.y+b.h/2,h:b.h,w:b.w}});
+return{n:s.length?s[0][0]:'????????',sure:!!s.length&&s[0][1]>=Math.min(3,reads.length),read:!!s.length,x:b.x+b.w/2,y:b.y+b.h/2,h:b.h,w:b.w}});
 const ws=found.filter(f=>f.read).map(f=>f.w).sort((a,b)=>a-b),mw=ws[ws.length>>1]||0;return found.filter(f=>f.read||(mw&&Math.abs(f.w-mw)<mw*.3))}
 
 </script>
@@ -207,7 +211,10 @@ const img=await createImageBitmap(file,{imageOrientation:'from-image'}),W=1665,[
 const boxes=findLabels(bx.getImageData(0,0,base.width,base.height));let list=[],doubt=[];
 if(boxes.length){await worker.setParameters({tessedit_pageseg_mode:'6'});const reads=[],passes=[[550,false],[650,false],[400,true],[700,false]];
 for(let k=0;k<passes.length;k++){if(me!==job)return;$('count').textContent=`Lecture ${k+1}/${passes.length}…`;const{c,spans}=mosaic(base,boxes,...passes[k]);const{data}=await worker.recognize(c),r={};
-for(const w of data.words){const t=w.text.trim();if(!eight(t))continue;const cy=(w.bbox.y0+w.bbox.y1)/2,i=spans.findIndex(s=>cy>=s[0]&&cy<=s[1]);if(i>=0)r[i]=t}reads.push(r)}
+for(const w of data.words){const t=w.text.trim();if(!eight(t))continue;const cy=(w.bbox.y0+w.bbox.y1)/2,i=spans.findIndex(s=>cy>=s[0]&&cy<=s[1]);if(i>=0)r[i]=t}reads.push(r);
+const sofar=voteLabels(boxes,reads).filter(f=>f.read);if(sofar.length)$('nums').value=orderNumbers(sofar.map(f=>({...f,n:f})),W).map(f=>f.n).join('\n');
+/* deux lectures identiques partout : inutile de continuer */
+if(k===1&&boxes.every((b,i)=>r[i]&&r[i]===reads[0][i]))break}
 const found=voteLabels(boxes,reads);if(found.some(f=>f.read)){list=orderNumbers(found.map(f=>({...f,n:f})),W).map(f=>f.n);doubt=list.map((n,i)=>found.some(f=>f.n===n&&f.sure)?0:i+1).filter(Boolean)}}
 if(!list.length){await worker.setParameters({tessedit_pageseg_mode:'11'});const[c,x]=canvasOf(1600,Math.round(base.height*1600/W));x.drawImage(base,0,0,c.width,c.height);const{data}=await worker.recognize(c);
 const all=data.words.filter(w=>eight(w.text.trim())).map(w=>({n:w.text.trim(),x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2,h:w.bbox.y1-w.bbox.y0,conf:w.confidence}));list=orderNumbers(all,1600);doubt=list.map((n,i)=>i+1)}
