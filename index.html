@@ -246,26 +246,30 @@ for(const w of data.words){const t=w.text.trim();if(!eight(t))continue;const cy=
 if(reads.length===2&&boxes.every((b,i)=>r[i]&&r[i]===reads[0][i]))break}
 return voteLabels(boxes,reads).filter(f=>f.read).map(f=>({n:f.n,x:f.x/W,y:f.y/W,h:f.h/W/5,sure:f.sure}))}
 const same=(a,b)=>Math.abs(a.x-b.x)<.12&&Math.abs(a.y-b.y)<.05;
-async function readPhoto(file){const me=++job;$('check').style.display='flex';$('nums').value='';$('preview').src=URL.createObjectURL(file);$('ok').disabled=true;const t0=Date.now(),found=[];
+async function readPhoto(file){const me=++job;let img=null;$('check').style.display='flex';$('nums').value='';freePreview();$('ok').disabled=true;const t0=Date.now(),found=[];
 const show=()=>{$('nums').value=orderNumbers(found.map(f=>({...f,n:f})),1).map(f=>f.n).join('\n')};
 const add=(list,strong)=>{for(const f of list){const o=found.find(o=>same(o,f));if(!o)found.push(f);else if(o.n===f.n)o.sure=o.sure||f.sure;else{o.sure=false;if(strong&&f.sure)o.n=f.n}}};
-try{$('count').textContent='Lecture de la photo…';const img=await createImageBitmap(file,{imageOrientation:'from-image'});
+try{$('count').textContent='Lecture de la photo…';img=await createImageBitmap(file,{imageOrientation:'from-image',resizeWidth:1700,resizeQuality:'high'});
+{const[c,x]=canvasOf(700,Math.round(img.height*700/img.width));x.drawImage(img,0,0,c.width,c.height);$('preview').src=c.toDataURL('image/jpeg',.7);c.width=c.height=0}
 for(const W of[1300,1100,1500]){await new Promise(r=>setTimeout(r,30));if(me!==job)return;const[c,x]=canvasOf(W,Math.round(img.height*W/img.width));x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);
-add(readDigits(x.getImageData(0,0,c.width,c.height),TPL).map(f=>({n:f.n,x:f.x/W,y:f.y/W,h:f.h/W,sure:f.sure})),true);show();
+add(readDigits(x.getImageData(0,0,c.width,c.height),TPL).map(f=>({n:f.n,x:f.x/W,y:f.y/W,h:f.h/W,sure:f.sure})),true);show();c.width=c.height=0;
 if(found.length>=10&&found.every(f=>f.sure))break}
 if(found.length<10){$('count').textContent=`${found.length} numéro(s). Je cherche les autres (plus long)…`;try{add(await readSlow(img,me),false)}catch(e){}if(me!==job)return;show()}
 const order=orderNumbers(found.map(f=>({...f,n:f})),1),doubt=order.map((f,i)=>f.sure?0:i+1).filter(Boolean),n=order.length;
 counting();$('count').textContent=`${n} numéro(s). Lu en ${Math.round((Date.now()-t0)/1000)} s.`+(n<10?` ⚠️ Si tu as 10 cartes, il en manque ${10-n} : ajoute-les.`:'')+(doubt.length?` Vérifie la ligne ${doubt.join(', ')}.`:'')}
 catch(e){$('count').textContent='Lecture impossible : '+(e.message||e)+' Tu peux taper les numéros ci-dessous.'}
+finally{img?.close();freeOcr()}
 $('ok').disabled=false}
+function freePreview(){$('preview').removeAttribute('src')}
+async function freeOcr(){if(!ocr)return;const o=ocr;ocr=null;try{(await o).terminate()}catch(e){}}
 const lines=()=>$('nums').value.split(/\s+/).filter(Boolean);
 const counting=()=>$('count').textContent=`${lines().length} numéro(s). Vérifie le nombre de cartes.`;
 $('nums').oninput=counting;
 $('cam').onclick=()=>$('pcam').click();$('gal').onclick=()=>$('pgal').click();
 for(const id of['pcam','pgal'])$(id).onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)readPhoto(f)};
-$('cancel').onclick=()=>{job++;$('check').style.display='none'};
+$('cancel').onclick=()=>{job++;freePreview();$('check').style.display='none'};
 $('ok').onclick=()=>{const list=lines(),errs=[],seen=new Set();for(const n of list){if(!/^\d{8}$/.test(n))errs.push(`${n} : il faut 8 chiffres`);else if(seen.has(n))errs.push(`${n} : écrit deux fois`);else if(find('n',n))errs.push(`${n} : déjà dans ${find('n',n)}`);seen.add(n)}
-if(errs.length)return alert('À corriger :\n'+errs.join('\n'));if(!list.length)return;snap();const rows=sheet().rows;trim(rows);for(const n of list)rows.push({n,i:'',g:null,x:{}});store();render();$('check').style.display='none'};
+if(errs.length)return alert('À corriger :\n'+errs.join('\n'));if(!list.length)return;snap();const rows=sheet().rows;trim(rows);for(const n of list)rows.push({n,i:'',g:null,x:{}});store();render();freePreview();$('check').style.display='none'};
 /* scan */
 const video=document.querySelector('video');let stream=null,running=false,last='',lastSeen=0,pause=0,actx=null,torch=false;
 function beep(f){try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.2;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.15)}catch(e){}}
@@ -291,7 +295,7 @@ $('skip').onclick=()=>{const k=nextRow();if(k>=0){skipped.add(S.cur+':'+k);targe
 $('manual').onclick=()=>{const v=prompt('ICCID (19 chiffres puis F) :');if(v)accept(v)};
 $('sundo').onclick=()=>{if(undo()){last='';pause=Date.now()+2000;say('Dernier scan annulé.');target()}};
 render();
-setTimeout(()=>getOcr().catch(()=>{}),6000);/* prépare la lecture en avance */
+/* prépare la lecture en avance */
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 </script></body></html>
